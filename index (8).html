@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aplikasi Absensi Siswa</title>
+  <!-- Bootstrap 5 CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <!-- Bootstrap Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+  <!-- SheetJS (XLSX) untuk Import & Export Excel -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- jsPDF & AutoTable untuk Export PDF Rapi A4 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+  <style>
+    :root {
+      --primary-color: #2563eb;
+      --sidebar-width: 260px;
+    }
+    body {
+      background-color: #f8fafc;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+    /* Login Screen */
+    #login-screen {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
+    }
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      border-radius: 16px;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
+    }
+    /* Main Layout */
+    #app-screen {
+      display: none;
+    }
+    .sidebar {
+      width: var(--sidebar-width);
+      min-height: 100vh;
+      background: #1e293b;
+      color: #fff;
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 1000;
+      transition: all 0.3s;
+    }
+    .sidebar .nav-link {
+      color: #cbd5e1;
+      padding: 12px 20px;
+      border-radius: 8px;
+      margin: 4px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .sidebar .nav-link:hover, .sidebar .nav-link.active {
+      background: var(--primary-color);
+      color: #fff;
+    }
+    .main-content {
+      margin-left: var(--sidebar-width);
+      padding: 24px;
+      transition: all 0.3s;
+    }
+    /* Responsive Mobile */
+    @media (max-width: 768px) {
+      .sidebar {
+        margin-left: calc(-1 * var(--sidebar-width));
+      }
+      .sidebar.show {
+        margin-left: 0;
+      }
+      .main-content {
+        margin-left: 0;
+        padding: 16px;
+      }
+    }
+    .stat-card {
+      border: none;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+      transition: transform 0.2s;
+    }
+    .stat-card:hover {
+      transform: translateY(-3px);
+    }
+    .shortcut-card {
+      cursor: pointer;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      transition: all 0.2s;
+    }
+    .shortcut-card:hover {
+      border-color: var(--primary-color);
+      background-color: #eff6ff;
+    }
+    /* Loader Overlay */
+    #loader {
+      position: fixed;
+      inset: 0;
+      background: rgba(255,255,255,0.85);
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- LOADER -->
+  <div id="loader">
+    <div class="spinner-border text-primary" role="status" style="width: 3rem; height: 3rem;"></div>
+    <p class="mt-2 fw-semibold text-dark">Menyinkronkan data dengan Spreadsheet...</p>
+  </div>
+
+  <!-- 1. HALAMAN LOGIN -->
+  <div id="login-screen">
+    <div class="card login-card p-4 m-3">
+      <div class="text-center mb-4">
+        <div class="bg-primary text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 60px; height: 60px;">
+          <i class="bi bi-journal-check fs-2"></i>
+        </div>
+        <h4 class="fw-bold">E-Absensi Siswa</h4>
+        <p class="text-muted small">Masuk menggunakan akun Admin, Wali Kelas, atau Guru</p>
+      </div>
+      <form id="login-form">
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Username</label>
+          <input type="text" id="login-username" class="form-control form-control-lg" placeholder="Masukkan username..." required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Password</label>
+          <div class="input-group">
+            <input type="password" id="login-password" class="form-control form-control-lg" placeholder="Masukkan password..." required>
+            <button class="btn btn-outline-secondary" type="button" onclick="togglePasswordVisibility('login-password', 'eye-icon-login')">
+              <i class="bi bi-eye" id="eye-icon-login"></i>
+            </button>
+          </div>
+        </div>
+        <div id="login-error" class="alert alert-danger py-2 small d-none"></div>
+        <button type="submit" class="btn btn-primary btn-lg w-100 fw-semibold">
+          <i class="bi bi-box-arrow-in-right me-1"></i> Masuk Aplikasi
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. HALAMAN UTAMA APLIKASI -->
+  <div id="app-screen">
+    <!-- Sidebar -->
+    <div class="sidebar d-flex flex-column" id="sidebar">
+      <div class="p-3 border-bottom border-secondary d-flex justify-content-between align-items-center">
+        <span class="fs-5 fw-bold"><i class="bi bi-journal-check text-primary me-2"></i>E-Absensi</span>
+        <button class="btn btn-sm btn-outline-light d-md-none" onclick="toggleSidebar()"><i class="bi bi-x-lg"></i></button>
+      </div>
+
+      <!-- Info User Login -->
+      <div class="px-3 py-3 border-bottom border-secondary bg-dark bg-opacity-25">
+        <div class="fw-bold text-white text-truncate" id="sidebar-user-name">Nama User</div>
+        <div class="small text-info mt-1" id="sidebar-user-role">Role • Kelas</div>
+      </div>
+
+      <ul class="nav flex-column mt-3 flex-grow-1">
+        <li class="nav-item">
+          <a class="nav-link active" id="nav-dashboard" onclick="switchMenu('dashboard')">
+            <i class="bi bi-speedometer2"></i> Dashboard
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" id="nav-absensi" onclick="switchMenu('absensi')">
+            <i class="bi bi-check2-square"></i> Input Absensi
+          </a>
+        </li>
+        <li class="nav-item" id="menu-item-siswa">
+          <a class="nav-link" id="nav-siswa" onclick="switchMenu('siswa')">
+            <i class="bi bi-people"></i> Data Siswa
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" id="nav-rekap" onclick="switchMenu('rekap')">
+            <i class="bi bi-file-earmark-spreadsheet"></i> Rekap & Export
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" id="nav-gantipass" onclick="switchMenu('gantipass')">
+            <i class="bi bi-key"></i> Ganti Password
+          </a>
+        </li>
+      </ul>
+      <div class="p-3 border-top border-secondary">
+        <button class="btn btn-danger w-100" onclick="logoutApp()">
+          <i class="bi bi-box-arrow-left me-1"></i> Log Out
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="main-content">
+      <!-- Topbar Mobile -->
+      <div class="d-flex justify-content-between align-items-center mb-4 d-md-none bg-white p-3 rounded shadow-sm">
+        <button class="btn btn-primary" onclick="toggleSidebar()"><i class="bi bi-list"></i> Menu</button>
+        <span class="fw-bold">Aplikasi Absensi Siswa</span>
+      </div>
+
+      <!-- MENU 1: DASHBOARD -->
+      <div id="view-dashboard" class="menu-section">
+        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+          <div>
+            <h3 class="fw-bold mb-0">Dashboard Ringkasan</h3>
+            <p class="text-muted small mb-0" id="dash-scope-info">Menampilkan data sekolah</p>
+          </div>
+          <button class="btn btn-outline-primary btn-sm" onclick="loadDashboard()">
+            <i class="bi bi-arrow-clockwise me-1"></i> Sinkronkan Data
+          </button>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-md-4">
+            <div class="card stat-card bg-primary text-white p-3">
+              <div class="d-flex justify-content-between align-items-center">
+                <div>
+                  <p class="mb-1 opacity-75">Jumlah Kelas</p>
+                  <h2 class="fw-bold mb-0" id="dash-kelas">0</h2>
+                </div>
+                <i class="bi bi-building fs-1 opacity-50"></i>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="card stat-card bg-success text-white p-3">
+              <div class="d-flex justify-content-between align-items-center">
+                <div>
+                  <p class="mb-1 opacity-75">Jumlah Siswa</p>
+                  <h2 class="fw-bold mb-0" id="dash-siswa">0</h2>
+                </div>
+                <i class="bi bi-people-fill fs-1 opacity-50"></i>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="card stat-card bg-info text-white p-3">
+              <div class="d-flex justify-content-between align-items-center">
+                <div>
+                  <p class="mb-1 opacity-75">Persentase Kehadiran</p>
+                  <h2 class="fw-bold mb-0" id="dash-persen">0%</h2>
+                </div>
+                <i class="bi bi-graph-up-arrow fs-1 opacity-50"></i>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h5 class="fw-bold mb-3">Akses Cepat (Shortcut)</h5>
+        <div class="row g-3">
+          <div class="col-md-4">
+            <div class="card shortcut-card p-4 text-center" onclick="switchMenu('absensi')">
+              <i class="bi bi-check2-square text-primary fs-1 mb-2"></i>
+              <h5 class="fw-bold">Input Absensi</h5>
+              <p class="text-muted small mb-0">Catat kehadiran siswa harian per kelas</p>
+            </div>
+          </div>
+          <div class="col-md-4" id="shortcut-siswa">
+            <div class="card shortcut-card p-4 text-center" onclick="switchMenu('siswa')">
+              <i class="bi bi-person-plus text-success fs-1 mb-2"></i>
+              <h5 class="fw-bold">Data Siswa</h5>
+              <p class="text-muted small mb-0">Kelola data master atau import Excel ke Sheet</p>
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="card shortcut-card p-4 text-center" onclick="switchMenu('rekap')">
+              <i class="bi bi-printer text-warning fs-1 mb-2"></i>
+              <h5 class="fw-bold">Rekap & Export</h5>
+              <p class="text-muted small mb-0">Lihat laporan & cetak ke Excel / PDF A4</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MENU 2: INPUT ABSENSI -->
+      <div id="view-absensi" class="menu-section d-none">
+        <h3 class="fw-bold mb-4">Input Absensi Siswa</h3>
+        <div class="card border-0 shadow-sm p-4 mb-4">
+          <div class="row g-3 align-items-end">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Pilih Tanggal</label>
+              <input type="date" id="abs-tanggal" class="form-control" onchange="loadFormAbsensi()">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Pilih Kelas</label>
+              <select id="abs-kelas" class="form-select" onchange="loadFormAbsensi()">
+                <option value="">-- Pilih Kelas --</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="absensi-table-container" class="card border-0 shadow-sm p-4 d-none">
+          <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <h5 class="fw-bold mb-0" id="abs-header-info">Daftar Siswa</h5>
+            <div>
+              <button class="btn btn-sm btn-outline-success me-1" onclick="setAllStatus('Hadir')">Semua Hadir</button>
+              <button class="btn btn-primary" onclick="submitAbsensi()">
+                <i class="bi bi-save me-1"></i> Simpan Absensi
+              </button>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle">
+              <thead class="table-light">
+                <tr>
+                  <th width="50">No.</th>
+                  <th>NIS</th>
+                  <th>Nama Siswa</th>
+                  <th class="text-center" width="130">Jenis Kelamin</th>
+                  <th class="text-center">Status Kehadiran</th>
+                </tr>
+              </thead>
+              <tbody id="absensi-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- MENU 3: DATA SISWA -->
+      <div id="view-siswa" class="menu-section d-none">
+        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+          <div>
+            <h3 class="fw-bold mb-0">Data Master Siswa</h3>
+            <p class="text-muted small mb-0">Perubahan atau import Excel akan otomatis tersimpan di Google Spreadsheet</p>
+          </div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button class="btn btn-outline-primary" onclick="loadDataSiswa()" title="Tarik data terbaru dari Spreadsheet">
+              <i class="bi bi-arrow-clockwise me-1"></i> Refresh Sheet
+            </button>
+            <button class="btn btn-outline-secondary" onclick="downloadTemplateExcel()">
+              <i class="bi bi-download me-1"></i> Template Excel
+            </button>
+            <button class="btn btn-success" onclick="document.getElementById('excel-upload').click()">
+              <i class="bi bi-file-earmark-excel me-1"></i> Import Excel
+            </button>
+            <input type="file" id="excel-upload" accept=".xlsx, .xls" class="d-none" onchange="handleExcelImport(event)">
+            <button class="btn btn-primary" onclick="openModalSiswa()">
+              <i class="bi bi-plus-lg me-1"></i> Tambah Siswa
+            </button>
+          </div>
+        </div>
+
+        <div class="card border-0 shadow-sm p-4">
+          <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-3">
+            <div class="d-flex gap-2 align-items-center flex-wrap flex-grow-1">
+              <input type="text" id="search-siswa" class="form-control" style="max-width: 280px;" placeholder="Cari NIS / Nama Siswa..." onkeyup="filterTabelSiswa()">
+              <select id="filter-kelas-siswa" class="form-select" style="max-width: 200px;" onchange="filterTabelSiswa()">
+                <option value="ALL">Semua Kelas</option>
+              </select>
+            </div>
+            <button id="btn-bulk-delete" class="btn btn-danger d-none" onclick="deleteSelectedSiswa()">
+              <i class="bi bi-trash me-1"></i> Hapus Terpilih (<span id="selected-count">0</span>)
+            </button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle">
+              <thead class="table-light">
+                <tr>
+                  <th width="40"><input type="checkbox" class="form-check-input" id="check-all-siswa" onchange="toggleSelectAllSiswa(this)"></th>
+                  <th width="50">No.</th>
+                  <th>NIS</th>
+                  <th>Nama Siswa</th>
+                  <th>Kelas</th>
+                  <th>Jenis Kelamin</th>
+                  <th width="120" class="text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="siswa-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- MENU 4: REKAP & EXPORT -->
+      <div id="view-rekap" class="menu-section d-none">
+        <h3 class="fw-bold mb-4">Rekapitulasi & Export Laporan</h3>
+        <div class="card border-0 shadow-sm p-4 mb-4">
+          <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Jenis Rekap</label>
+              <select id="rekap-type" class="form-select" onchange="toggleRekapInput()">
+                <option value="harian">Rekap Harian</option>
+                <option value="bulanan">Rekap Bulanan</option>
+              </select>
+            </div>
+            <div class="col-md-4" id="rekap-date-wrapper">
+              <label class="form-label fw-semibold">Pilih Tanggal</label>
+              <input type="date" id="rekap-date" class="form-control" onchange="loadRekapData()">
+            </div>
+            <div class="col-md-4 d-none" id="rekap-month-wrapper">
+              <label class="form-label fw-semibold">Pilih Bulan</label>
+              <input type="month" id="rekap-month" class="form-control" onchange="loadRekapData()">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Filter Kelas</label>
+              <select id="rekap-kelas" class="form-select" onchange="loadRekapData()">
+                <option value="ALL">Semua Kelas</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="rekap-result-container" class="card border-0 shadow-sm p-4 d-none">
+          <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <div>
+              <h5 class="fw-bold mb-1" id="rekap-title">Hasil Rekap Absensi</h5>
+              <p class="text-muted small mb-0" id="rekap-subtitle"></p>
+            </div>
+            <div class="d-flex gap-2">
+              <button class="btn btn-success" onclick="exportRekapExcel()">
+                <i class="bi bi-file-earmark-excel me-1"></i> Export Excel
+              </button>
+              <button class="btn btn-danger" onclick="exportRekapPDF()">
+                <i class="bi bi-file-earmark-pdf me-1"></i> Export PDF (A4)
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-bordered table-hover align-middle" id="tabel-rekap">
+              <thead class="table-light text-center">
+                <tr>
+                  <th width="50">No.</th>
+                  <th>NIS</th>
+                  <th class="text-start">Nama Siswa</th>
+                  <th>Kelas</th>
+                  <th>L/P</th>
+                  <th>Hadir</th>
+                  <th>Sakit</th>
+                  <th>Izin</th>
+                  <th>Alfa</th>
+                  <th>Persentase</th>
+                </tr>
+              </thead>
+              <tbody id="rekap-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- MENU 5: GANTI PASSWORD -->
+      <div id="view-gantipass" class="menu-section d-none">
+        <h3 class="fw-bold mb-4">Pengaturan Ganti Password</h3>
+        <div class="row">
+          <div class="col-md-6">
+            <div class="card border-0 shadow-sm p-4">
+              <form id="form-ganti-password">
+                <div class="mb-3">
+                  <label class="form-label fw-semibold">Password Lama</label>
+                  <div class="input-group">
+                    <input type="password" id="old-password" class="form-control" placeholder="Masukkan password lama..." required>
+                    <button class="btn btn-outline-secondary" type="button" onclick="togglePasswordVisibility('old-password', 'eye-icon-old')">
+                      <i class="bi bi-eye" id="eye-icon-old"></i>
+                    </button>
+                  </div>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label fw-semibold">Password Baru</label>
+                  <div class="input-group">
+                    <input type="password" id="new-password" class="form-control" placeholder="Masukkan password baru (min. 4 karakter)..." required>
+                    <button class="btn btn-outline-secondary" type="button" onclick="togglePasswordVisibility('new-password', 'eye-icon-new')">
+                      <i class="bi bi-eye" id="eye-icon-new"></i>
+                    </button>
+                  </div>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label fw-semibold">Konfirmasi Password Baru</label>
+                  <div class="input-group">
+                    <input type="password" id="confirm-password" class="form-control" placeholder="Ulangi password baru..." required>
+                    <button class="btn btn-outline-secondary" type="button" onclick="togglePasswordVisibility('confirm-password', 'eye-icon-confirm')">
+                      <i class="bi bi-eye" id="eye-icon-confirm"></i>
+                    </button>
+                  </div>
+                </div>
+                <div id="ganti-pass-alert" class="alert py-2 small d-none"></div>
+                <button type="submit" class="btn btn-primary w-100 fw-semibold">
+                  <i class="bi bi-shield-lock me-1"></i> Perbarui Password
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- MODAL TAMBAH / EDIT SISWA -->
+  <div class="modal fade" id="modalSiswa" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold" id="modalSiswaTitle">Tambah Siswa</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <form id="form-siswa">
+          <div class="modal-body">
+            <input type="hidden" id="edit-old-nis">
+            <div class="mb-3">
+              <label class="form-label">NIS <span class="text-danger">*</span></label>
+              <input type="text" id="input-nis" class="form-control" required>
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Nama Siswa <span class="text-danger">*</span></label>
+              <input type="text" id="input-nama" class="form-control" required>
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Kelas <span class="text-danger">*</span></label>
+              <input type="text" id="input-kelas" class="form-control" placeholder="Contoh: X-IPA-1" required>
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Jenis Kelamin <span class="text-danger">*</span></label>
+              <select id="input-jk" class="form-select" required>
+                <option value="L">Laki-laki (L)</option>
+                <option value="P">Perempuan (P)</option>
+              </select>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-primary">Simpan Data</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bootstrap 5 JS Bundle -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+  <script>
+    // ==========================================
+    // KONFIGURASI API GOOGLE APPS SCRIPT
+    // ==========================================
+    // Ganti URL di bawah ini dengan Web App URL dari hasil Deploy Apps Script Anda
+    const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwN4YAHXzaqphUDrsc80s0rfukmeO8QGihu4S_fZatUuulKjWX0GNtXgMVLw_PLYY2k-Q/exec";
+
+    async function callGasApi(action, payload = {}) {
+      if (GAS_WEB_APP_URL.includes("GANTI_DENGAN_ID")) {
+        throw new Error("URL Web App Apps Script belum diatur di file index.html!");
+      }
+      const response = await fetch(GAS_WEB_APP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, payload })
+      });
+      if (!response.ok) {
+        throw new Error("Gagal terhubung ke server Google Apps Script (HTTP " + response.status + ")");
+      }
+      return await response.json();
+    }
+
+    // ==========================================
+    // STATE GLOBAL & HELPER SESI
+    // ==========================================
+    let masterSiswaList = [];
+    let currentRekapData = [];
+    let currentRekapPeriodLabel = '';
+    let modalSiswaInstance;
+
+    function getCurrentUser() {
+      const raw = sessionStorage.getItem('currentUser');
+      return raw ? JSON.parse(raw) : null;
+    }
+
+    function isRestrictedWalikelas() {
+      const user = getCurrentUser();
+      return user && user.role.toLowerCase() === 'walikelas' && user.kelasBinaan !== 'ALL';
+    }
+
+    // INISIALISASI SAAT HALAMAN DIMUAT
+    document.addEventListener('DOMContentLoaded', () => {
+      modalSiswaInstance = new bootstrap.Modal(document.getElementById('modalSiswa'));
+
+      const today = new Date().toISOString().split('T')[0];
+      document.getElementById('abs-tanggal').value = today;
+      document.getElementById('rekap-date').value = today;
+      document.getElementById('rekap-month').value = today.slice(0, 7);
+
+      if (getCurrentUser()) {
+        showApp();
+      }
+    });
+
+    function showLoader(show) {
+      document.getElementById('loader').style.display = show ? 'flex' : 'none';
+    }
+
+    function toggleSidebar() {
+      document.getElementById('sidebar').classList.toggle('show');
+    }
+
+    // ==========================================
+    // 1. AUTENTIKASI (LOGIN, LOGOUT & ROLE SETUP)
+    // ==========================================
+    function togglePasswordVisibility(inputId, iconId) {
+      const pwdInput = document.getElementById(inputId);
+      const icon = document.getElementById(iconId);
+      if (pwdInput.type === 'password') {
+        pwdInput.type = 'text';
+        icon.classList.replace('bi-eye', 'bi-eye-slash');
+      } else {
+        pwdInput.type = 'password';
+        icon.classList.replace('bi-eye-slash', 'bi-eye');
+      }
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const username = document.getElementById('login-username').value.trim();
+      const password = document.getElementById('login-password').value;
+      const errBox = document.getElementById('login-error');
+      errBox.classList.add('d-none');
+      showLoader(true);
+
+      try {
+        const res = await callGasApi('login', { username, password });
+        showLoader(false);
+        if (res.success) {
+          sessionStorage.setItem('currentUser', JSON.stringify(res.user));
+          document.getElementById('login-password').value = '';
+          showApp();
+        } else {
+          errBox.textContent = res.message;
+          errBox.classList.remove('d-none');
+        }
+      } catch (err) {
+        showLoader(false);
+        errBox.textContent = err.message;
+        errBox.classList.remove('d-none');
+      }
+    });
+
+    function showApp() {
+      const user = getCurrentUser();
+      if (!user) return;
+
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('app-screen').style.display = 'block';
+
+      // Set Identitas Sidebar
+      document.getElementById('sidebar-user-name').textContent = user.nama || user.username;
+      const roleLabel = user.kelasBinaan === 'ALL'
+        ? `${user.role} • Semua Kelas`
+        : `${user.role} • Kelas ${user.kelasBinaan}`;
+      document.getElementById('sidebar-user-role').textContent = roleLabel;
+
+      // Pembatasan Akses Berdasarkan Role
+      const roleLower = user.role.toLowerCase();
+      // Guru hanya bisa Input Absensi & Lihat Rekap (tidak mengelola master Data Siswa)
+      if (roleLower === 'guru') {
+        document.getElementById('menu-item-siswa').classList.add('d-none');
+        document.getElementById('shortcut-siswa').classList.add('d-none');
+      } else {
+        document.getElementById('menu-item-siswa').classList.remove('d-none');
+        document.getElementById('shortcut-siswa').classList.remove('d-none');
+      }
+
+      document.getElementById('dash-scope-info').textContent = user.kelasBinaan === 'ALL'
+        ? 'Cakupan Data: Seluruh Kelas'
+        : `Cakupan Data: Khusus Kelas ${user.kelasBinaan}`;
+
+      switchMenu('dashboard');
+    }
+
+    function logoutApp() {
+      sessionStorage.removeItem('currentUser');
+      document.getElementById('app-screen').style.display = 'none';
+      document.getElementById('login-screen').style.display = 'flex';
+      document.getElementById('login-password').value = '';
+    }
+
+    // GANTI PASSWORD
+    document.getElementById('form-ganti-password').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      const oldPassword = document.getElementById('old-password').value;
+      const newPassword = document.getElementById('new-password').value;
+      const confirmPassword = document.getElementById('confirm-password').value;
+      const alertBox = document.getElementById('ganti-pass-alert');
+
+      alertBox.className = 'alert py-2 small d-none';
+
+      if (newPassword !== confirmPassword) {
+        alertBox.textContent = 'Konfirmasi password baru tidak cocok!';
+        alertBox.classList.remove('d-none', 'alert-success');
+        alertBox.classList.add('alert-danger');
+        return;
+      }
+
+      showLoader(true);
+      try {
+        const res = await callGasApi('changePassword', {
+          username: user.username,
+          oldPassword,
+          newPassword
+        });
+        showLoader(false);
+        alertBox.textContent = res.message;
+        alertBox.classList.remove('d-none');
+        if (res.success) {
+          alertBox.classList.remove('alert-danger');
+          alertBox.classList.add('alert-success');
+          document.getElementById('form-ganti-password').reset();
+        } else {
+          alertBox.classList.remove('alert-success');
+          alertBox.classList.add('alert-danger');
+        }
+      } catch (err) {
+        showLoader(false);
+        alertBox.textContent = err.message;
+        alertBox.classList.remove('d-none', 'alert-success');
+        alertBox.classList.add('alert-danger');
+      }
+    });
+
+    // ==========================================
+    // 2. NAVIGASI MENU
+    // ==========================================
+    function switchMenu(menuName) {
+      document.querySelectorAll('.menu-section').forEach(el => el.classList.add('d-none'));
+      document.querySelectorAll('.sidebar .nav-link').forEach(el => el.classList.remove('active'));
+
+      document.getElementById('view-' + menuName).classList.remove('d-none');
+      document.getElementById('nav-' + menuName).classList.add('active');
+      document.getElementById('sidebar').classList.remove('show');
+
+      if (menuName !== 'gantipass') {
+        const alertBox = document.getElementById('ganti-pass-alert');
+        if (alertBox) alertBox.classList.add('d-none');
+        document.getElementById('form-ganti-password')?.reset();
+      }
+
+      if (menuName === 'dashboard') {
+        loadDashboard();
+      } else if (menuName === 'siswa') {
+        loadDataSiswa();
+      } else if (menuName === 'absensi') {
+        populateAbsensiDropdowns();
+      } else if (menuName === 'rekap') {
+        populateRekapDropdowns();
+      }
+    }
+
+    // ==========================================
+    // 3. DASHBOARD
+    // ==========================================
+    async function loadDashboard() {
+      const user = getCurrentUser();
+      showLoader(true);
+      try {
+        const res = await callGasApi('getDashboard', { kelasFilter: user.kelasBinaan });
+        showLoader(false);
+        if (res.success) {
+          document.getElementById('dash-kelas').textContent = res.totalKelas;
+          document.getElementById('dash-siswa').textContent = res.totalSiswa;
+          document.getElementById('dash-persen').textContent = res.persentaseHadir + '%';
+        }
+      } catch (err) {
+        showLoader(false);
+        alert(err.message);
+      }
+    }
+
+    // ==========================================
+    // 4. DATA SISWA (CRUD, FILTER KELAS & EXCEL)
+    // ==========================================
+    async function loadDataSiswa(callback) {
+      const user = getCurrentUser();
+      showLoader(true);
+      try {
+        const res = await callGasApi('getSiswa', { kelasFilter: user.kelasBinaan });
+        showLoader(false);
+        if (res.success) {
+          masterSiswaList = res.data;
+          populateSiswaKelasFilterDropdown();
+          filterTabelSiswa();
+          if (callback) callback();
+        } else {
+          alert(res.message);
+        }
+      } catch (err) {
+        showLoader(false);
+        alert(err.message);
+      }
+    }
+
+    function populateSiswaKelasFilterDropdown() {
+      const user = getCurrentUser();
+      const filterSelect = document.getElementById('filter-kelas-siswa');
+
+      if (isRestrictedWalikelas()) {
+        filterSelect.innerHTML = `<option value="${user.kelasBinaan}" selected>${user.kelasBinaan}</option>`;
+        filterSelect.disabled = true;
+        return;
+      }
+
+      filterSelect.disabled = false;
+      const kelasSet = new Set(masterSiswaList.map(s => s.kelas));
+      const sortedKelas = Array.from(kelasSet).sort();
+      const currentSelected = filterSelect.value;
+
+      filterSelect.innerHTML = '<option value="ALL">Semua Kelas</option>';
+      sortedKelas.forEach(k => {
+        const selected = (k === currentSelected) ? 'selected' : '';
+        filterSelect.innerHTML += `<option value="${k}" ${selected}>${k}</option>`;
+      });
+    }
+
+    function renderTabelSiswa(data) {
+      const tbody = document.getElementById('siswa-tbody');
+      tbody.innerHTML = '';
+      document.getElementById('check-all-siswa').checked = false;
+      updateBulkDeleteButton();
+
+      if (data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">Tidak ada data siswa.</td></tr>';
+        return;
+      }
+
+      data.forEach((s, index) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><input type="checkbox" class="form-check-input row-check-siswa" value="${s.nis}" onchange="updateBulkDeleteButton()"></td>
+          <td>${index + 1}</td>
+          <td class="fw-semibold">${s.nis}</td>
+          <td>${s.nama}</td>
+          <td><span class="badge bg-secondary">${s.kelas}</span></td>
+          <td>${s.jk}</td>
+          <td class="text-center">
+            <button class="btn btn-sm btn-warning me-1" onclick="editSiswaModal('${s.nis}')" title="Edit"><i class="bi bi-pencil"></i></button>
+            <button class="btn btn-sm btn-danger" onclick="deleteSingleSiswa('${s.nis}')" title="Hapus"><i class="bi bi-trash"></i></button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function filterTabelSiswa() {
+      const keyword = document.getElementById('search-siswa').value.toLowerCase();
+      const selectedKelas = document.getElementById('filter-kelas-siswa').value;
+
+      const filtered = masterSiswaList.filter(s => {
+        const matchKeyword = s.nis.toLowerCase().includes(keyword) || s.nama.toLowerCase().includes(keyword);
+        const matchKelas = (selectedKelas === 'ALL' || s.kelas === selectedKelas);
+        return matchKeyword && matchKelas;
+      });
+
+      renderTabelSiswa(filtered);
+    }
+
+    function openModalSiswa() {
+      const user = getCurrentUser();
+      document.getElementById('modalSiswaTitle').textContent = 'Tambah Siswa Baru';
+      document.getElementById('edit-old-nis').value = '';
+      document.getElementById('form-siswa').reset();
+
+      const inputKelas = document.getElementById('input-kelas');
+      if (isRestrictedWalikelas()) {
+        inputKelas.value = user.kelasBinaan;
+        inputKelas.readOnly = true;
+      } else {
+        inputKelas.readOnly = false;
+      }
+
+      modalSiswaInstance.show();
+    }
+
+    function editSiswaModal(nis) {
+      const siswa = masterSiswaList.find(s => s.nis === nis);
+      if (!siswa) return;
+      document.getElementById('modalSiswaTitle').textContent = 'Edit Data Siswa';
+      document.getElementById('edit-old-nis').value = siswa.nis;
+      document.getElementById('input-nis').value = siswa.nis;
+      document.getElementById('input-nama').value = siswa.nama;
+      document.getElementById('input-kelas').value = siswa.kelas;
+      document.getElementById('input-jk').value = siswa.jk;
+
+      document.getElementById('input-kelas').readOnly = isRestrictedWalikelas();
+      modalSiswaInstance.show();
+    }
+
+    document.getElementById('form-siswa').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const oldNis = document.getElementById('edit-old-nis').value;
+      const payload = {
+        nis: document.getElementById('input-nis').value,
+        nama: document.getElementById('input-nama').value,
+        kelas: document.getElementById('input-kelas').value,
+        jk: document.getElementById('input-jk').value
+      };
+
+      modalSiswaInstance.hide();
+      showLoader(true);
+
+      try {
+        const res = oldNis
+          ? await callGasApi('updateSiswa', { oldNis, updatedData: payload })
+          : await callGasApi('addSiswa', { siswa: payload });
+        showLoader(false);
+        alert(res.message);
+        if (res.success) loadDataSiswa();
+      } catch (err) {
+        showLoader(false);
+        alert(err.message);
+      }
+    });
+
+    function toggleSelectAllSiswa(masterCheckbox) {
+      document.querySelectorAll('.row-check-siswa').forEach(cb => {
+        cb.checked = masterCheckbox.checked;
+      });
+      updateBulkDeleteButton();
+    }
+
+    function updateBulkDeleteButton() {
+      const checkedBoxes = document.querySelectorAll('.row-check-siswa:checked');
+      const btn = document.getElementById('btn-bulk-delete');
+      document.getElementById('selected-count').textContent = checkedBoxes.length;
+      if (checkedBoxes.length > 0) {
+        btn.classList.remove('d-none');
+      } else {
+        btn.classList.add('d-none');
+      }
+    }
+
+    function deleteSingleSiswa(nis) {
+      if (!confirm('Yakin ingin menghapus siswa dengan NIS ' + nis + ' dari Spreadsheet?')) return;
+      executeDeleteSiswa([nis]);
+    }
+
+    function deleteSelectedSiswa() {
+      const checkedBoxes = document.querySelectorAll('.row-check-siswa:checked');
+      const nisList = Array.from(checkedBoxes).map(cb => cb.value);
+      if (!confirm(`Yakin ingin menghapus ${nisList.length} siswa terpilih dari Spreadsheet?`)) return;
+      executeDeleteSiswa(nisList);
+    }
+
+    async function executeDeleteSiswa(nisArray) {
+      showLoader(true);
+      try {
+        const res = await callGasApi('deleteSiswa', { nisArray });
+        showLoader(false);
+        alert(res.message);
+        if (res.success) loadDataSiswa();
+      } catch (err) {
+        showLoader(false);
+        alert(err.message);
+      }
+    }
+
+    // DOWNLOAD TEMPLATE EXCEL
+    function downloadTemplateExcel() {
+      const user = getCurrentUser();
+      const defaultKelas = isRestrictedWalikelas() ? user.kelasBinaan : 'X-IPA-1';
+      const wsData = [
+        ['nis', 'nama siswa', 'kelas', 'jenis kelamin'],
+        ['1001', 'Ahmad Fauzi', defaultKelas, 'L'],
+        ['1002', 'Siti Aminah', defaultKelas, 'P']
+      ];
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(wsData);
+      XLSX.utils.book_append_sheet(wb, ws, 'Template_Siswa');
+      XLSX.writeFile(wb, `Template_Import_Siswa_${defaultKelas}.xlsx`);
+    }
+
+    // IMPORT EXCEL KE GOOGLE SPREADSHEET
+    function handleExcelImport(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const user = getCurrentUser();
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+        if (rows.length === 0) {
+          alert('File Excel kosong!');
+          return;
+        }
+
+        const formattedData = rows.map(row => {
+          const keys = Object.keys(row);
+          const getVal = (candidates) => {
+            const foundKey = keys.find(k => candidates.includes(k.toLowerCase().trim()));
+            return foundKey ? row[foundKey] : '';
+          };
+          // Jika wali kelas yang import, pastikan kelas terkunci ke kelas binaannya
+          const rawKelas = getVal(['kelas']);
+          const finalKelas = isRestrictedWalikelas() ? user.kelasBinaan : rawKelas;
+
+          return {
+            nis: getVal(['nis']),
+            nama: getVal(['nama siswa', 'nama']),
+            kelas: finalKelas,
+            jk: getVal(['jenis kelamin', 'jenis kelamin : l/p', 'jk', 'l/p'])
+          };
+        });
+
+        showLoader(true);
+        try {
+          const res = await callGasApi('importSiswa', { siswaArray: formattedData });
+          showLoader(false);
+          alert(res.message);
+          event.target.value = '';
+          if (res.success) loadDataSiswa();
+        } catch (err) {
+          showLoader(false);
+          alert(err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // ==========================================
+    // 5. INPUT ABSENSI (AUTO LOAD)
+    // ==========================================
+    function populateAbsensiDropdowns() {
+      const user = getCurrentUser();
+      loadDataSiswa(() => {
+        const absSelect = document.getElementById('abs-kelas');
+
+        if (isRestrictedWalikelas()) {
+          absSelect.innerHTML = `<option value="${user.kelasBinaan}" selected>${user.kelasBinaan}</option>`;
+          absSelect.disabled = true;
+          loadFormAbsensi();
+          return;
+        }
+
+        absSelect.disabled = false;
+        const kelasSet = new Set(masterSiswaList.map(s => s.kelas));
+        const sortedKelas = Array.from(kelasSet).sort();
+        const currentVal = absSelect.value;
+
+        absSelect.innerHTML = '<option value="">-- Pilih Kelas --</option>';
+        sortedKelas.forEach(k => {
+          const selected = (k === currentVal) ? 'selected' : '';
+          absSelect.innerHTML += `<option value="${k}" ${selected}>${k}</option>`;
+        });
+
+        if (absSelect.value) {
+          loadFormAbsensi();
+        } else {
+          document.getElementById('absensi-table-container').classList.add('d-none');
+        }
+      });
+    }
+
+    async function loadFormAbsensi() {
+      const tanggal = document.getElementById('abs-tanggal').value;
+      const kelas = document.getElementById('abs-kelas').value;
+
+      if (!tanggal || !kelas) {
+        document.getElementById('absensi-table-container').classList.add('d-none');
+        return;
+      }
+
+      showLoader(true);
+      try {
+        const res = await callGasApi('getAbsensi', { tanggal, kelas });
+        showLoader(false);
+        if (res.success) {
+          renderTabelAbsensi(tanggal, kelas, res.data);
+        } else {
+          alert(res.message);
+        }
+      } catch (err) {
+        showLoader(false);
+        alert(err.message);
+      }
+    }
+
+    function renderTabelAbsensi(tanggal, kelas, list) {
+      const container = document.getElementById('absensi-table-container');
+      const tbody = document.getElementById('absensi-tbody');
+      document.getElementById('abs-header-info').textContent = `Absensi Kelas ${kelas} (${formatTanggalIndo(tanggal)})`;
+      tbody.innerHTML = '';
+
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">Tidak ada siswa di kelas ini.</td></tr>';
+        container.classList.remove('d-none');
+        return;
+      }
+
+      list.forEach((s, idx) => {
+        const statuses = ['Hadir', 'Sakit', 'Izin', 'Alpa'];
+        const colors = { 'Hadir': 'success', 'Sakit': 'warning', 'Izin': 'info', 'Alpa': 'danger' };
+
+        let radioHtml = `<div class="btn-group" role="group">`;
+        statuses.forEach(st => {
+          const checked = (s.status.toLowerCase() === st.toLowerCase() || (st === 'Alpa' && s.status.toLowerCase() === 'alfa')) ? 'checked' : '';
+          const id = `abs_${s.nis}_${st}`;
+          radioHtml += `
+            <input type="radio" class="btn-check" name="status_${s.nis}" id="${id}" value="${st}" ${checked}>
+            <label class="btn btn-outline-${colors[st]} btn-sm" for="${id}">${st}</label>
+          `;
+        });
+        radioHtml += `</div>`;
+
+        const tr = document.createElement('tr');
+        tr.dataset.nis = s.nis;
+        tr.dataset.nama = s.nama;
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td class="fw-semibold">${s.nis}</td>
+          <td>${s.nama}</td>
+          <td class="text-center">${s.jk}</td>
+          <td class="text-center">${radioHtml}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      container.classList.remove('d-none');
+    }
+
+    function setAllStatus(status) {
+      document.querySelectorAll(`input[type="radio"][value="${status}"]`).forEach(r => r.checked = true);
+    }
+
+    async function submitAbsensi() {
+      const user = getCurrentUser();
+      const tanggal = document.getElementById('abs-tanggal').value;
+      const kelas = document.getElementById('abs-kelas').value;
+      const rows = document.querySelectorAll('#absensi-tbody tr[data-nis]');
+
+      if (rows.length === 0) return;
+
+      const records = [];
+      rows.forEach(tr => {
+        const nis = tr.dataset.nis;
+        const nama = tr.dataset.nama;
+        const selectedRadio = tr.querySelector(`input[name="status_${nis}"]:checked`);
+        records.push({
+          nis: nis,
+          nama: nama,
+          status: selectedRadio ? selectedRadio.value : 'Hadir'
+        });
+      });
+
+      showLoader(true);
+      try {
+        const res = await callGasApi('saveAbsensi', {
+          tanggal,
+          kelas,
+          records,
+          penginput: `${user.nama} (${user.role})`
+        });
+        showLoader(false);
+        alert(res.message);
+      } catch (err) {
+        showLoader(false);
+        alert(err.message);
+      }
+    }
+
+    // ==========================================
+    // 6. REKAP & EXPORT (AUTO LOAD)
+    // ==========================================
+    function populateRekapDropdowns() {
+      const user = getCurrentUser();
+      loadDataSiswa(() => {
+        const rekapSelect = document.getElementById('rekap-kelas');
+
+        if (isRestrictedWalikelas()) {
+          rekapSelect.innerHTML = `<option value="${user.kelasBinaan}" selected>${user.kelasBinaan}</option>`;
+          rekapSelect.disabled = true;
+          loadRekapData();
+          return;
+        }
+
+        rekapSelect.disabled = false;
+        const kelasSet = new Set(masterSiswaList.map(s => s.kelas));
+        const sortedKelas = Array.from(kelasSet).sort();
+        const currentVal = rekapSelect.value;
+
+        rekapSelect.innerHTML = '<option value="ALL">Semua Kelas</option>';
+        sortedKelas.forEach(k => {
+          const selected = (k === currentVal) ? 'selected' : '';
+          rekapSelect.innerHTML += `<option value="${k}" ${selected}>${k}</option>`;
+        });
+
+        loadRekapData();
+      });
+    }
+
+    function toggleRekapInput() {
+      const type = document.getElementById('rekap-type').value;
+      if (type === 'harian') {
+        document.getElementById('rekap-date-wrapper').classList.remove('d-none');
+        document.getElementById('rekap-month-wrapper').classList.add('d-none');
+      } else {
+        document.getElementById('rekap-date-wrapper').classList.add('d-none');
+        document.getElementById('rekap-month-wrapper').classList.remove('d-none');
+      }
+      loadRekapData();
+    }
+
+    async function loadRekapData() {
+      const type = document.getElementById('rekap-type').value;
+      const val = type === 'harian' ? document.getElementById('rekap-date').value : document.getElementById('rekap-month').value;
+      const kelas = document.getElementById('rekap-kelas').value;
+
+      if (!val) return;
+
+      currentRekapPeriodLabel = type === 'harian'
+        ? `Hari / Tanggal: ${formatTanggalIndo(val)}`
+        : `Bulan: ${formatBulanIndo(val)}`;
+
+      showLoader(true);
+      try {
+        const res = await callGasApi('getRekap', {
+          filterType: type,
+          filterValue: val,
+          kelasFilter: kelas
+        });
+        showLoader(false);
+        if (res.success) {
+          currentRekapData = res.data;
+          renderTabelRekap(res.data, kelas);
+        } else {
+          alert(res.message);
+        }
+      } catch (err) {
+        showLoader(false);
+        alert(err.message);
+      }
+    }
+
+    function renderTabelRekap(data, kelas) {
+      const container = document.getElementById('rekap-result-container');
+      const tbody = document.getElementById('rekap-tbody');
+      const kelasLabel = kelas === 'ALL' ? 'Semua Kelas' : `Kelas ${kelas}`;
+
+      document.getElementById('rekap-title').textContent = `Laporan Rekap Absensi (${kelasLabel})`;
+      document.getElementById('rekap-subtitle').textContent = currentRekapPeriodLabel;
+      tbody.innerHTML = '';
+
+      if (data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">Tidak ada data untuk periode/kelas ini.</td></tr>';
+        container.classList.remove('d-none');
+        return;
+      }
+
+      data.forEach((r, i) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="text-center">${i + 1}</td>
+          <td class="text-center">${r.nis}</td>
+          <td>${r.nama}</td>
+          <td class="text-center">${r.kelas}</td>
+          <td class="text-center">${r.jk}</td>
+          <td class="text-center fw-bold text-success">${r.hadir}</td>
+          <td class="text-center text-warning fw-bold">${r.sakit}</td>
+          <td class="text-center text-info fw-bold">${r.izin}</td>
+          <td class="text-center text-danger fw-bold">${r.alfa}</td>
+          <td class="text-center fw-bold">${r.persentase}%</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      container.classList.remove('d-none');
+    }
+
+    // EXPORT KE EXCEL
+    function exportRekapExcel() {
+      if (currentRekapData.length === 0) return;
+
+      const kelas = document.getElementById('rekap-kelas').value;
+      const kelasText = kelas === 'ALL' ? 'Semua Kelas' : `Kelas ${kelas}`;
+
+      const aoa = [
+        ['LAPORAN REKAPITULASI ABSENSI SISWA'],
+        [currentRekapPeriodLabel + ' | ' + kelasText],
+        [],
+        ['No.', 'NIS', 'Nama Siswa', 'Kelas', 'Jenis Kelamin (L/P)', 'Hadir', 'Sakit', 'Izin', 'Alfa', 'Persentase Kehadiran']
+      ];
+
+      currentRekapData.forEach((r, idx) => {
+        aoa.push([
+          idx + 1,
+          r.nis,
+          r.nama,
+          r.kelas,
+          r.jk,
+          r.hadir,
+          r.sakit,
+          r.izin,
+          r.alfa,
+          r.persentase + '%'
+        ]);
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+      ws['!cols'] = [
+        { wch: 5 }, { wch: 15 }, { wch: 30 }, { wch: 12 },
+        { wch: 18 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 20 }
+      ];
+
+      XLSX.utils.book_append_sheet(wb, ws, 'Rekap_Absensi');
+      const cleanFileName = `Rekap_Absensi_${currentRekapPeriodLabel.replace(/[^a-zA-Z0-9]/g, '_')}.xlsx`;
+      XLSX.writeFile(wb, cleanFileName);
+    }
+
+    // EXPORT KE PDF (FORMAT A4 RAPI)
+    function exportRekapPDF() {
+      if (currentRekapData.length === 0) return;
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+
+      const kelas = document.getElementById('rekap-kelas').value;
+      const kelasText = kelas === 'ALL' ? 'Semua Kelas' : `Kelas ${kelas}`;
+
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.text('LAPORAN REKAPITULASI ABSENSI SISWA', 105, 16, { align: 'center' });
+
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`${currentRekapPeriodLabel}   |   ${kelasText}`, 105, 22, { align: 'center' });
+
+      doc.setLineWidth(0.5);
+      doc.line(14, 26, 196, 26);
+
+      const tableHeaders = [['No', 'NIS', 'Nama Siswa', 'Kelas', 'L/P', 'Hadir', 'Sakit', 'Izin', 'Alfa', 'Kehadiran']];
+      const tableBody = currentRekapData.map((r, i) => [
+        i + 1,
+        r.nis,
+        r.nama,
+        r.kelas,
+        r.jk,
+        r.hadir,
+        r.sakit,
+        r.izin,
+        r.alfa,
+        r.persentase + '%'
+      ]);
+
+      doc.autoTable({
+        startY: 30,
+        head: tableHeaders,
+        body: tableBody,
+        theme: 'grid',
+        styles: {
+          fontSize: 8.5,
+          cellPadding: 2.5,
+          valign: 'middle'
+        },
+        headStyles: {
+          fillColor: [37, 99, 235],
+          textColor: 255,
+          fontStyle: 'bold',
+          halign: 'center'
+        },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 10 },
+          1: { halign: 'center', cellWidth: 22 },
+          2: { halign: 'left' },
+          3: { halign: 'center', cellWidth: 20 },
+          4: { halign: 'center', cellWidth: 12 },
+          5: { halign: 'center', cellWidth: 13 },
+          6: { halign: 'center', cellWidth: 13 },
+          7: { halign: 'center', cellWidth: 13 },
+          8: { halign: 'center', cellWidth: 13 },
+          9: { halign: 'center', cellWidth: 20, fontStyle: 'bold' }
+        },
+        margin: { left: 14, right: 14 }
+      });
+
+      const cleanFileName = `Rekap_Absensi_${currentRekapPeriodLabel.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
+      doc.save(cleanFileName);
+    }
+
+    // HELPER FORMAT TANGGAL INDONESIA
+    function formatTanggalIndo(dateStr) {
+      const bulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      const parts = dateStr.split('-');
+      return `${parts[2]} ${bulan[parseInt(parts[1], 10) - 1]} ${parts[0]}`;
+    }
+
+    function formatBulanIndo(monthStr) {
+      const bulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      const parts = monthStr.split('-');
+      return `${bulan[parseInt(parts[1], 10) - 1]} ${parts[0]}`;
+    }
+  </script>
+</body>
+</html>
